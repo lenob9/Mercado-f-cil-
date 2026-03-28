@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="application-name" content="Mercado Fácil">
+    <meta name="theme-color" content="#059669">
+    <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/3737/3737372.png">
+    
+    <title>Mercado Fácil - Lista e Estoque</title>
+    
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap" rel="stylesheet">
+
+    <style>
+        body { 
+            font-family: 'Inter', sans-serif; 
+            -webkit-tap-highlight-color: transparent; 
+            background-color: #f3f4f6;
+            margin: 0; padding: 0;
+            overflow: hidden;
+            height: 100vh;
+            position: fixed;
+            width: 100%;
+        }
+        .app-container { 
+            height: 100vh; 
+            display: flex; 
+            flex-direction: column; 
+            max-width: 500px; 
+            margin: 0 auto; 
+            background: white; 
+        }
+        .scroll-area { 
+            flex: 1; 
+            overflow-y: auto; 
+            padding-bottom: 120px; 
+            -webkit-overflow-scrolling: touch; 
+            scroll-behavior: smooth;
+        }
+        ::-webkit-scrollbar { display: none; }
+        input { font-size: 16px !important; }
+        
+        header { padding-top: env(safe-area-inset-top, 10px); }
+        .total-bar { bottom: 85px; z-index: 40; transition: all 0.3s ease; }
+        nav { padding-bottom: env(safe-area-inset-bottom, 15px); transition: all 0.3s ease; }
+        
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        .keyboard-active .hide-on-kbd {
+            opacity: 0;
+            transform: translateY(100%);
+            pointer-events: none;
+        }
+
+        .price-input-container:focus-within {
+            border-color: #10b981;
+            background-color: #ecfdf5;
+            box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.1);
+        }
+
+        .item-sending {
+            animation: sendToList 0.4s ease-out forwards;
+        }
+
+        @keyframes sendToList {
+            0% { transform: scale(1); background-color: white; }
+            50% { transform: scale(0.95); background-color: #ecfdf5; }
+            100% { transform: translateX(100%); opacity: 0; }
+        }
+
+        .price-trend {
+            font-size: 10px;
+            font-weight: 900;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            padding: 2px 6px;
+            border-radius: 6px;
+            animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+
+        const Icons = {
+            Cart: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="18" cy="21" r="1"/><path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17"/></svg>,
+            Home: () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
+            Plus: () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>,
+            Minus: () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>,
+            Uncheck: () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/></svg>,
+            Check: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>,
+            AddToList: () => (
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="8" cy="21" r="1"/><circle cx="18" cy="21" r="1"/>
+                    <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5"/>
+                    <line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>
+                </svg>
+            ),
+            Trash: () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/></svg>,
+            Manage: () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>,
+            Warehouse: () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 21V7l9-4 9 4v14"/><path d="M9 21V11h6v10"/></svg>,
+            Wallet: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12c0 1.1.9 2 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/></svg>,
+            Alert: () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>,
+            ArrowUp: () => <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="m18 15-6-6-6 6"/></svg>,
+            ArrowDown: () => <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        };
+
+        const CATEGORIES = ['Alimentos', 'Bebidas', 'Higiene', 'Limpeza', 'Outros'];
+
+        /**
+         * COMPONENTE CORRIGIDO: PriceIndicator
+         * Ignora se previous for 0 para evitar histórico falso.
+         */
+        const PriceIndicator = ({ current, previous }) => { 
+            if (previous === undefined || previous === 0 || current === previous) return null;
+
+            const diff = current - previous; 
+            const isHigher = diff > 0; 
+            const valorFormatado = Math.abs(diff).toFixed(2); 
+
+            return ( 
+                <div className={`price-trend ${isHigher ? 'text-red-500 bg-red-50' : 'text-emerald-500 bg-emerald-50'}`}> 
+                    {isHigher ? <Icons.ArrowUp /> : <Icons.ArrowDown />} 
+                    <span> {isHigher ? `+R$ ${valorFormatado}` : `-R$ ${valorFormatado}`} </span> 
+                </div> 
+            ); 
+        };
+
+        function App() {
+            const [items, setItems] = useState(() => {
+                const saved = localStorage.getItem('mercado_facil_v1');
+                if (!saved) return [];
+                
+                const parsed = JSON.parse(saved);
+                // IMPLEMENTAÇÃO: Corrigir dados antigos ao carregar (oldPrice 0 -> undefined)
+                return parsed.map(item => ({
+                    ...item,
+                    oldPrice: item.oldPrice === 0 ? undefined : item.oldPrice
+                }));
+            });
+
+            const [totalBalance, setTotalBalance] = useState(() => {
+                const saved = localStorage.getItem('mercado_facil_saldo');
+                return saved ? parseFloat(saved) : 0;
+            });
+
+            const [activeTab, setActiveTab] = useState('shopping');
+            const [newItem, setNewItem] = useState({ name: '', category: 'Alimentos' });
+            const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+            const [pendingFocusId, setPendingFocusId] = useState(null);
+            const [animatingId, setAnimatingId] = useState(null);
+            
+            const pantryHeaderRef = useRef(null);
+            
+            useEffect(() => {
+                localStorage.setItem('mercado_facil_v1', JSON.stringify(items));
+            }, [items]);
+
+            useEffect(() => {
+                localStorage.setItem('mercado_facil_saldo', totalBalance.toString());
+            }, [totalBalance]);
+
+            useEffect(() => {
+                if (pendingFocusId && activeTab === 'shopping') {
+                    const input = document.getElementById(`price-input-${pendingFocusId}`);
+                    if (input) {
+                        setTimeout(() => {
+                            input.focus();
+                            input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            setPendingFocusId(null);
+                        }, 400);
+                    }
+                }
+            }, [pendingFocusId, activeTab]);
+
+            const handleFocus = (e) => {
+                setIsKeyboardOpen(true);
+                const element = e.target;
+                setTimeout(() => {
+                    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }, 300);
+            };
+
+            const closeKeyboard = () => {
+                document.activeElement.blur();
+                setIsKeyboardOpen(false);
+            };
+
+            /**
+             * LÓGICA CORRIGIDA: updateItem
+             * Só define oldPrice se o preço atual for válido (>0).
+             */
+            const updateItem = (id, field, value) => {
+                setItems(prev => prev.map(item => {
+                    if (item.id === id) {
+                        if (field === 'price') {
+                            const newPrice = parseFloat(value) || 0;
+                            
+                            // Se o preço atual for válido e diferente do novo, guarda histórico
+                            if (item.price !== undefined && item.price !== 0 && newPrice !== item.price) {
+                                return { 
+                                    ...item, 
+                                    oldPrice: item.price, 
+                                    price: newPrice 
+                                };
+                            }
+                            // Caso contrário apenas atualiza o preço
+                            return { ...item, price: newPrice };
+                        }
+                        return { ...item, [field]: value };
+                    }
+                    return item;
+                }));
+            };
+
+            const updateQuantity = (id, delta, field) => {
+                setItems(prev => prev.map(item => {
+                    if (item.id === id) {
+                        const newVal = Math.max(0, (item[field] || 0) + delta);
+                        return { ...item, [field]: (field === 'buyQuantity' ? Math.max(1, newVal) : newVal) };
+                    }
+                    return item;
+                }));
+            };
+
+            const confirmPurchase = (id) => {
+                setItems(prev => prev.map(item => {
+                    if (item.id === id) {
+                        return { 
+                            ...item, 
+                            status: 'home', 
+                            quantity: (item.quantity || 0) + (item.buyQuantity || 1), 
+                            buyQuantity: 1 
+                        };
+                    }
+                    return item;
+                }));
+            };
+
+            const sendToShopping = (id) => {
+                setAnimatingId(id);
+                setTimeout(() => {
+                    setItems(prev => prev.map(item => 
+                        item.id === id ? { 
+                            ...item, 
+                            status: 'missing',
+                            lastAdded: Date.now()
+                        } : item
+                    ));
+                    setPendingFocusId(id);
+                    setActiveTab('shopping');
+                    setAnimatingId(null);
+                }, 350);
+            };
+
+            const addItem = (e) => {
+                if (e) e.preventDefault();
+                if (!newItem.name.trim()) return;
+                const id = Date.now();
+                setItems(prev => [...prev, { 
+                    id, 
+                    name: newItem.name.trim(), 
+                    category: newItem.category, 
+                    status: 'home',
+                    quantity: 1, 
+                    buyQuantity: 1, 
+                    price: 0,
+                    oldPrice: undefined,
+                    lastAdded: id
+                }]);
+                setNewItem({ name: '', category: newItem.category });
+                setActiveTab('pantry');
+            };
+
+            const totalCompra = useMemo(() => {
+                return items
+                    .filter(i => i.status === 'missing')
+                    .reduce((acc, curr) => acc + ((curr.price || 0) * (curr.buyQuantity || 1)), 0);
+            }, [items]);
+
+            const remainingBalance = useMemo(() => {
+                return totalBalance - totalCompra;
+            }, [totalBalance, totalCompra]);
+
+            const budgetStatus = useMemo(() => {
+                if (totalBalance === 0) return 'none';
+                if (totalCompra > totalBalance) return 'exceeded';
+                if (totalCompra >= totalBalance * 0.9) return 'warning';
+                return 'ok';
+            }, [totalBalance, totalCompra]);
+
+            const shoppingList = useMemo(() => 
+                items
+                    .filter(i => i.status === 'missing')
+                    .sort((a,b) => (b.lastAdded || 0) - (a.lastAdded || 0))
+            , [items]);
+
+            const pantryList = useMemo(() => 
+                items.filter(i => i.status === 'home').sort((a,b) => a.name.localeCompare(b.name))
+            , [items]);
+
+            return (
+                <div className={`app-container ${isKeyboardOpen ? 'keyboard-active' : ''}`}>
+                    <header className="bg-emerald-600 py-3 px-4 text-white shadow-sm shrink-0 flex justify-between items-center z-50">
+                        <div className="flex items-center gap-2">
+                            <Icons.Cart />
+                            <h1 className="text-[10px] font-black uppercase tracking-widest">Mercado Fácil</h1>
+                        </div>
+                        {activeTab === 'shopping' && (
+                            <div className="bg-emerald-700/50 px-3 py-1 rounded-full border border-white/20">
+                                <span className="text-[10px] font-black">R$ {totalCompra.toFixed(2)}</span>
+                            </div>
+                        )}
+                    </header>
+
+                    <div className="scroll-area">
+                        {activeTab === 'shopping' && (
+                            <div className="p-4 animate-in fade-in duration-300">
+                                {totalBalance > 0 && (
+                                    <div className={`mb-6 p-4 rounded-3xl border transition-all duration-500 ${budgetStatus === 'exceeded' ? 'bg-red-50 border-red-200' : budgetStatus === 'warning' ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-100'}`}>
+                                        <div className="flex justify-between items-center mb-3">
+                                            <div className="flex items-center gap-2">
+                                                <div className={`p-2 rounded-xl ${budgetStatus === 'exceeded' ? 'bg-red-500 text-white' : budgetStatus === 'warning' ? 'bg-amber-500 text-white' : 'bg-emerald-500 text-white'}`}>
+                                                    <Icons.Wallet />
+                                                </div>
+                                                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-none">Controle de Gastos</span>
+                                            </div>
+                                            {budgetStatus !== 'ok' && (
+                                                <div className={`flex items-center gap-1 text-[9px] font-black uppercase ${budgetStatus === 'exceeded' ? 'text-red-600' : 'text-amber-600'}`}>
+                                                    <Icons.Alert />
+                                                    {budgetStatus === 'exceeded' ? 'Saldo Estourado!' : 'Perto do Limite'}
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div className="bg-white/50 p-3 rounded-2xl">
+                                                <p className="text-[8px] font-black text-gray-400 uppercase mb-1">Total Disp.</p>
+                                                <p className="text-sm font-black text-gray-800 tracking-tight">R$ {totalBalance.toFixed(2)}</p>
+                                            </div>
+                                            <div className="bg-white/50 p-3 rounded-2xl">
+                                                <p className="text-[8px] font-black text-gray-400 uppercase mb-1">Restante</p>
+                                                <p className={`text-sm font-black tracking-tight ${remainingBalance < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                                                    R$ {remainingBalance.toFixed(2)}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="flex justify-between items-end mb-4">
+                                    <h2 className="text-xl font-black text-gray-800">Lista de Compras</h2>
+                                    <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-2 py-1 rounded-lg uppercase">🛒 {shoppingList.length} itens</span>
+                                </div>
+                                
+                                {shoppingList.length === 0 ? (
+                                    <div className="text-center py-20 opacity-20 font-bold uppercase text-xs tracking-widest">Lista Vazia</div>
+                                ) : (
+                                    <div className="space-y-4">
+                                        {shoppingList.map(item => (
+                                            <div key={item.id} className="bg-white p-4 rounded-3xl border border-gray-100 shadow-sm relative overflow-hidden transition-all duration-300">
+                                                <div className="flex items-start gap-3">
+                                                    <button onClick={() => confirmPurchase(item.id)} className="text-emerald-500 mt-1 active:scale-90 transition-transform"><Icons.Uncheck /></button>
+                                                    <div className="flex-1 min-w-0">
+                                                        <p className="font-bold text-gray-800 truncate text-base leading-tight">{item.name}</p>
+                                                        <div className="flex items-center gap-1.5 mt-1">
+                                                            <div className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${item.quantity > 0 ? 'bg-blue-50 text-blue-600' : 'bg-gray-50 text-gray-400'}`}>
+                                                                <Icons.Warehouse />
+                                                                Estoque: {item.quantity}
+                                                            </div>
+                                                            <span className="text-[9px] font-black text-gray-300 uppercase">{item.category}</span>
+                                                        </div>
+                                                    </div>
+                                                    
+                                                    <div className="flex items-center bg-gray-100 rounded-xl p-1 shrink-0">
+                                                        <button onClick={() => updateQuantity(item.id, -1, 'buyQuantity')} className="p-1 text-gray-500"><Icons.Minus /></button>
+                                                        <div className="flex flex-col items-center px-1 min-w-[30px]">
+                                                            <span className="text-[7px] font-black text-gray-400 uppercase leading-none">Pedir</span>
+                                                            <span className="text-xs font-black">{item.buyQuantity}</span>
+                                                        </div>
+                                                        <button onClick={() => updateQuantity(item.id, 1, 'buyQuantity')} className="p-1 text-gray-500"><Icons.Plus /></button>
+                                                    </div>
+                                                </div>
+
+                                                <div className="mt-4 flex items-center gap-2 bg-emerald-50 focus-within:bg-emerald-100 rounded-2xl px-3 py-2 border border-emerald-100 price-input-container transition-all relative">
+                                                    <span className="text-[10px] font-black text-emerald-700 uppercase pl-1">R$</span>
+                                                    <input 
+                                                        id={`price-input-${item.id}`}
+                                                        type="number" 
+                                                        inputMode="decimal"
+                                                        step="0.01"
+                                                        value={item.price || ''} 
+                                                        onFocus={handleFocus}
+                                                        onBlur={() => setIsKeyboardOpen(false)}
+                                                        onChange={(e) => updateItem(item.id, 'price', e.target.value)}
+                                                        placeholder="0,00"
+                                                        className="flex-1 bg-transparent border-none outline-none text-right font-black text-emerald-900 text-base focus:text-emerald-600 pr-2"
+                                                    />
+                                                    {isKeyboardOpen && document.activeElement.id === `price-input-${item.id}` && (
+                                                        <button 
+                                                            onMouseDown={(e) => { e.preventDefault(); closeKeyboard(); }}
+                                                            className="ml-1 bg-emerald-600 text-white p-2 rounded-xl shadow-sm active:scale-90 transition-transform"
+                                                        >
+                                                            <Icons.Check />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                
+                                                <div className="mt-1 flex justify-between items-center px-2">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-[8px] font-bold text-gray-300 uppercase">#{item.id.toString().slice(-4)}</span>
+                                                        <PriceIndicator current={item.price} previous={item.oldPrice} />
+                                                    </div>
+                                                    <p className="text-[8px] font-bold text-gray-400 uppercase tracking-tighter">Subtotal: R$ {((item.price || 0) * (item.buyQuantity || 1)).toFixed(2)}</p>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {activeTab === 'pantry' && (
+                            <div className="p-4 animate-in fade-in duration-300">
+                                <h2 ref={pantryHeaderRef} className="text-xl font-black text-gray-800 mb-4">Minha Despensa</h2>
+                                <p className="text-[10px] text-gray-400 uppercase font-bold mb-4 tracking-wider">Acabou? Toque no carrinho para repor na lista</p>
+                                
+                                {pantryList.length === 0 ? (
+                                    <div className="text-center py-20 opacity-20 font-bold italic">Sem itens em estoque.</div>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {pantryList.map(item => (
+                                            <div 
+                                                key={item.id} 
+                                                onClick={() => sendToShopping(item.id)}
+                                                className={`bg-white p-3 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between active:scale-[0.98] transition-all cursor-pointer hover:border-emerald-200 ${animatingId === item.id ? 'item-sending' : ''}`}
+                                            >
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="flex items-center gap-2">
+                                                        <p className="font-bold text-gray-700 text-sm truncate">{item.name}</p>
+                                                        <PriceIndicator current={item.price} previous={item.oldPrice} />
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        <p className="text-[8px] font-black text-emerald-600 uppercase">{item.category}</p>
+                                                        {item.price > 0 && <span className="text-[8px] font-bold text-gray-400">R$ {item.price.toFixed(2)}</span>}
+                                                    </div>
+                                                </div>
+                                                <div className="flex items-center gap-3">
+                                                    <div className="flex flex-col items-center gap-1 bg-emerald-600 text-white px-3 py-2 rounded-2xl shadow-md active:bg-emerald-700">
+                                                        <Icons.AddToList />
+                                                        <span className="text-[7px] font-black uppercase tracking-tighter">LISTA</span>
+                                                    </div>
+                                                    <div className="flex flex-col items-center bg-gray-50 rounded-xl px-1 py-1" onClick={(e) => e.stopPropagation()}>
+                                                        <button onClick={() => updateQuantity(item.id, 1, 'quantity')} className="p-1 text-emerald-500"><Icons.Plus /></button>
+                                                        <span className="w-5 text-center font-black text-xs text-gray-700">{item.quantity}</span>
+                                                        <button onClick={() => updateQuantity(item.id, -1, 'quantity')} className="p-1 text-gray-300"><Icons.Minus /></button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {activeTab === 'manage' && (
+                            <div className="p-4 space-y-4 animate-in fade-in duration-300">
+                                <div className="bg-white p-5 rounded-3xl border border-blue-100 shadow-sm">
+                                    <div className="flex items-center gap-2 mb-4">
+                                        <div className="bg-blue-600 text-white p-2 rounded-xl">
+                                            <Icons.Wallet />
+                                        </div>
+                                        <h2 className="font-black text-gray-800 uppercase text-[10px] tracking-widest">Definir Orçamento Disponível</h2>
+                                    </div>
+                                    <div className="flex items-center gap-3 bg-blue-50 p-3 rounded-2xl border border-blue-100">
+                                        <span className="text-xs font-black text-blue-800 uppercase pl-1">R$</span>
+                                        <input 
+                                            type="number" 
+                                            inputMode="decimal"
+                                            value={totalBalance || ''} 
+                                            onChange={(e) => setTotalBalance(parseFloat(e.target.value) || 0)}
+                                            onFocus={handleFocus}
+                                            onBlur={() => setIsKeyboardOpen(false)}
+                                            placeholder="Ex: 500,00"
+                                            className="flex-1 bg-transparent border-none outline-none font-black text-blue-900 text-lg"
+                                        />
+                                    </div>
+                                    <p className="text-[8px] font-bold text-blue-400 uppercase mt-2 px-1 italic">
+                                        Isso ajudará a não gastar mais do que o planejado.
+                                    </p>
+                                </div>
+
+                                <div className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-sm">
+                                    <h2 className="font-black text-gray-800 mb-4 uppercase text-[10px] tracking-widest">Novo Item no Catálogo</h2>
+                                    
+                                    <div className="flex overflow-x-auto gap-1 mb-4 no-scrollbar">
+                                        {CATEGORIES.map(cat => (
+                                            <button 
+                                                key={cat} 
+                                                type="button" 
+                                                onClick={() => setNewItem({...newItem, category: cat})} 
+                                                className={`px-4 py-2 rounded-xl text-[8px] font-black uppercase whitespace-nowrap border transition-all ${newItem.category === cat ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-gray-50 text-gray-400 border-transparent'}`}
+                                            >
+                                                {cat}
+                                            </button>
+                                        ))}
+                                    </div>
+
+                                    <form onSubmit={addItem} className="flex gap-2">
+                                        <input 
+                                            required 
+                                            value={newItem.name} 
+                                            onFocus={handleFocus}
+                                            onBlur={() => setIsKeyboardOpen(false)}
+                                            onChange={e => setNewItem({...newItem, name: e.target.value})} 
+                                            placeholder="Nome (ex: Leite 1L)..." 
+                                            className="flex-1 p-4 bg-gray-50 rounded-2xl border-none outline-none focus:ring-2 focus:ring-emerald-500 font-bold text-sm shadow-inner" 
+                                        />
+                                        <button 
+                                            type="submit" 
+                                            className="bg-emerald-600 text-white w-14 h-14 rounded-2xl flex items-center justify-center shadow-md active:scale-90 transition-transform shrink-0"
+                                        >
+                                            <Icons.Plus />
+                                        </button>
+                                    </form>
+                                </div>
+
+                                <div className="pt-4 pb-20">
+                                    <h3 className="font-black text-gray-400 text-[9px] uppercase mb-2 px-1 tracking-widest">Gerenciar Catálogo</h3>
+                                    <div className="space-y-1">
+                                        {items.sort((a,b) => a.name.localeCompare(b.name)).map(item => (
+                                            <div key={item.id} className="bg-white p-3 rounded-2xl border border-gray-50 flex justify-between items-center">
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="font-bold text-gray-700 text-sm truncate">{item.name}</p>
+                                                    <p className="text-[7px] font-black text-gray-400 uppercase">{item.category}</p>
+                                                </div>
+                                                <button onClick={() => { if(confirm("Apagar item?")) setItems(items.filter(i => i.id !== item.id)) }} className="p-2 text-gray-300 hover:text-red-500 transition-colors"><Icons.Trash /></button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    {activeTab === 'shopping' && (
+                        <div className="total-bar hide-on-kbd absolute left-4 right-4 bg-gray-900 text-white p-5 rounded-[2rem] flex justify-between items-center shadow-2xl border border-white/10">
+                            <div>
+                                <p className="text-[8px] font-black uppercase opacity-50 tracking-[0.2em]">Total Estimado</p>
+                                <p className={`text-2xl font-black transition-colors ${budgetStatus === 'exceeded' ? 'text-red-400' : 'text-emerald-400'}`}>
+                                    R$ {totalCompra.toFixed(2)}
+                                </p>
+                            </div>
+                            <button className="bg-emerald-500 text-[9px] font-black px-4 py-2 rounded-full uppercase shadow-lg active:scale-90 transition-transform">
+                                Finalizar
+                            </button>
+                        </div>
+                    )}
+
+                    <nav className="hide-on-kbd shrink-0 bg-white border-t border-gray-100 flex justify-around items-center px-2 py-2 z-50">
+                        <button onClick={() => setActiveTab('shopping')} className={`flex flex-col items-center gap-1 px-4 py-2 rounded-2xl transition-all ${activeTab === 'shopping' ? 'text-emerald-600 bg-emerald-50 scale-105 font-bold' : 'text-gray-300'}`}>
+                            <Icons.Cart /><span className="text-[9px] font-black uppercase tracking-tighter">Compras</span>
+                        </button>
+                        <button onClick={() => setActiveTab('pantry')} className={`flex flex-col items-center gap-1 px-4 py-2 rounded-2xl transition-all ${activeTab === 'pantry' ? 'text-emerald-600 bg-emerald-50 scale-105 font-bold' : 'text-gray-300'}`}>
+                            <Icons.Home /><span className="text-[9px] font-black uppercase tracking-tighter">Despensa</span>
+                        </button>
+                        <button onClick={() => setActiveTab('manage')} className={`flex flex-col items-center gap-1 px-4 py-2 rounded-2xl transition-all ${activeTab === 'manage' ? 'text-emerald-600 bg-emerald-50 scale-105 font-bold' : 'text-gray-300'}`}>
+                            <Icons.Manage /><span className="text-[9px] font-black uppercase tracking-tighter">Gerenciar</span>
+                        </button>
+                    </nav>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
+
